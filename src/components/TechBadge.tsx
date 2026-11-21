@@ -2,6 +2,7 @@ import React from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Shield, Calendar, CheckCircle2 } from 'lucide-react';
 import { getTrade } from '../lib/trades';
+import { BrandLogo } from './BrandLogo';
 
 interface TechBadgeProps {
   user: {
@@ -32,10 +33,8 @@ export function TechBadge({ user }: TechBadgeProps) {
       <div className="relative z-10 flex flex-col h-full bg-white dark:bg-neutral-900 rounded-[36px] overflow-hidden">
         {/* Header */}
         <div className="p-6 bg-neutral-900 flex justify-between items-center text-white">
-           <div className="flex items-center gap-2">
-             <div className="h-8 w-8 rounded-lg bg-white flex items-center justify-center text-neutral-900">
-               <span className="font-bold text-xs">FT</span>
-             </div>
+           <div className="flex items-center gap-2.5">
+             <BrandLogo size="sm" variant="mark" inverted />
              <span className="text-[10px] font-black uppercase tracking-widest">Trade Credential</span>
            </div>
            <Shield className="h-4 w-4 text-blue-400" />

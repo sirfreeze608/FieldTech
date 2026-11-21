@@ -4,6 +4,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { useStore } from '../store/useStore';
 import { LogIn, Loader2 } from 'lucide-react';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
+import { BrandLogo } from './BrandLogo';
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const { user, setUser, isAuthReady, setAuthReady } = useStore();
@@ -63,9 +64,10 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   if (!user) {
     return (
       <div className="flex h-screen flex-col items-center justify-center p-6 bg-neutral-50 dark:bg-neutral-950 text-center">
-        <div className="mb-8 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 p-6 shadow-xl shadow-neutral-200/50 dark:shadow-none">
-          <h1 className="mb-2 text-3xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">Field Tech</h1>
-          <p className="text-neutral-500 dark:text-neutral-400">Multi-Trade Field Operations & Collaboration</p>
+        <div className="mb-8 rounded-3xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 px-8 py-7 shadow-xl shadow-neutral-200/50 dark:shadow-none flex flex-col items-center">
+          <BrandLogo size="lg" variant="mark" className="mb-4" />
+          <h1 className="mb-1.5 text-3xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">Field Tech</h1>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">Multi-Trade Field Operations &amp; Collaboration</p>
         </div>
         <button
           onClick={signIn}

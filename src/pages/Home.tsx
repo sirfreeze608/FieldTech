@@ -14,6 +14,7 @@ import { ClockedInTechsWidget } from '../components/ClockedInTechsWidget';
 import { DownDetectorWidget } from '../components/DownDetectorWidget';
 import { TradeOperationsWidget } from '../components/TradeOperationsWidget';
 import { getTrade, inferTradeFromCategory, TradeId } from '../lib/trades';
+import { BrandLogo } from '../components/BrandLogo';
 
 interface HomeProps {
   onOpenTrades?: (tradeId?: TradeId) => void;
@@ -42,11 +43,14 @@ export function Home({ onOpenTrades, onNavigate, onOpenScanner }: HomeProps) {
   return (
     <div className="space-y-6 pb-12">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">Dashboard</h1>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            Welcome back, {user?.displayName} <span aria-hidden="true">·</span> {userTrade.label}
-          </p>
+        <div className="flex items-center gap-3">
+          <BrandLogo size="md" variant="mark" className="md:hidden" />
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">Dashboard</h1>
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              Welcome back, {user?.displayName} <span aria-hidden="true">·</span> {userTrade.label}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2.5">
           {onNavigate && (

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useStore } from '../store/useStore';
 import { db, doc, updateDoc, collection, query, where, getDocs } from '../lib/firebase';
-import { Building2, Plus, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react';
+import { Plus, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react';
 import { TRADE_LIST, TradeId } from '../lib/trades';
+import { BrandLogo } from './BrandLogo';
 
 export function OrgOnboarding() {
   const { user, setUser } = useStore();
@@ -115,8 +116,8 @@ export function OrgOnboarding() {
     <div className="flex min-h-screen flex-col items-center justify-center p-6 bg-neutral-50">
       <div className="w-full max-w-md space-y-8">
         <div className="text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-900 text-white shadow-xl">
-            <Building2 className="h-8 w-8" />
+          <div className="flex justify-center">
+            <BrandLogo size="lg" variant="mark" />
           </div>
           <h1 className="mt-6 text-3xl font-bold tracking-tight text-neutral-900">Welcome to Field Tech</h1>
           <p className="mt-2 text-neutral-500">Multi-trade field dispatch &amp; crew operations</p>

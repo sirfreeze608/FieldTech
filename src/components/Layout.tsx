@@ -3,6 +3,7 @@ import { Home, Ticket, Map, MessageSquare, User, LayoutGrid, ToggleRight, Toggle
 import { motion } from 'motion/react';
 import { useStore } from '../store/useStore';
 import { getTrade } from '../lib/trades';
+import { BrandLogo } from './BrandLogo';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -34,17 +35,11 @@ export function Layout({ children, activeTab, setActiveTab, onOpenScanner }: Lay
       <nav className="hidden md:flex w-64 flex-col border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm z-50">
         <div className="p-6">
           <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-neutral-900 dark:bg-white flex items-center justify-center text-white dark:text-neutral-900">
-                <span className="font-bold tracking-tighter">FT</span>
-              </div>
-              <div>
-                <h2 className="font-bold text-neutral-900 dark:text-white leading-none">Field Tech</h2>
-                <p className="text-[10px] text-neutral-400 font-bold uppercase tracking-widest mt-1 truncate max-w-[140px]">
-                  {user?.orgCode} · {userTrade.shortCode}
-                </p>
-              </div>
-            </div>
+            <BrandLogo
+              size="md"
+              variant="lockup"
+              subtitle={`${user?.orgCode || ''} · ${userTrade.shortCode}`}
+            />
           </div>
 
           {onOpenScanner && (

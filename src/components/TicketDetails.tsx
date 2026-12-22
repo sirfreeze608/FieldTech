@@ -9,11 +9,19 @@ import { useAssets, Asset } from '../hooks/useAssets';
 import { useTasks, Task } from '../hooks/useTasks';
 import { db, collection, addDoc, Timestamp, doc, updateDoc } from '../lib/firebase';
 import { buildTicketQrValue } from '../lib/qr';
-import { X, Camera, MessageSquare, Info, CheckCircle, Clock, Search, Check, ListChecks, Plus, AlertTriangle, CheckCheck, Package, ShieldAlert, QrCode, Wrench, Download } from 'lucide-react';
+import { X, Camera, ImagePlus, ZoomIn, MessageSquare, Info, CheckCircle, Clock, Search, Check, ListChecks, Plus, AlertTriangle, CheckCheck, Package, ShieldAlert, QrCode, Wrench, Download, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getTrade, inferTradeFromCategory } from '../lib/trades';
 import { TradeIcon } from './TradeIcon';
 import { AssetDetailsModal } from './AssetDetailsModal';
+import { handleFirestoreError, OperationType } from '../lib/error-handler';
+import {
+  compressImageFile,
+  CompressedPhoto,
+  formatBytes,
+  MAX_REPAIR_PHOTOS,
+  MAX_TOTAL_PHOTO_BYTES,
+} from '../lib/image-compression';
 
 interface TicketDetailsProps {
   ticket: Ticket;
@@ -28,7 +36,10 @@ export function TicketDetails({ ticket, onClose }: TicketDetailsProps) {
   const { assets } = useAssets(user?.orgCode);
   const { tasks, loading: loadingTasks } = useTasks(ticket.id, user?.orgCode);
   const [newComment, setNewComment] = useState('');
-  const [photoUrl, setPhotoUrl] = useState('');
+  const [photos, setPhotos] = useState<CompressedPhoto[]>([]);
+  const [compressingPhotos, setCompressingPhotos] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{ src: string; caption?: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAssigning, setIsAssigning] = useState(false);
   const [userSearch, setUserSearch] = useState('');
@@ -45,6 +56,7 @@ export function TicketDetails({ ticket, onClose }: TicketDetailsProps) {
   const [showQrTag, setShowQrTag] = useState(false);
   const [viewingAsset, setViewingAsset] = useState<Asset | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const galleryInputRef = React.useRef<HTMLInputElement>(null);
   const ticketQrRef = useRef<HTMLDivElement>(null);
 
   const ticketTrade = getTrade(ticket.trade || inferTradeFromCategory(ticket.category));
@@ -67,14 +79,44 @@ export function TicketDetails({ ticket, onClose }: TicketDetailsProps) {
     URL.revokeObjectURL(url);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPhotoUrl(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    const files = Array.from(fileList);
+    e.target.value = '';
+    setPhotoError(null);
+    setCompressingPhotos(true);
+
+    try {
+      const nextPhotos = [...photos];
+      let runningBytes = nextPhotos.reduce((acc, p) => acc + p.bytes, 0);
+      const warnings: string[] = [];
+
+      for (const file of files) {
+        if (nextPhotos.length >= MAX_REPAIR_PHOTOS) {
+          warnings.push(`Maximum of ${MAX_REPAIR_PHOTOS} photos per log reached.`);
+          break;
+        }
+        const compressed = await compressImageFile(file);
+        if (runningBytes + compressed.bytes > MAX_TOTAL_PHOTO_BYTES) {
+          warnings.push(
+            `Skipped "${file.name}" to stay within ${formatBytes(MAX_TOTAL_PHOTO_BYTES)} log limit.`
+          );
+          continue;
+        }
+        nextPhotos.push(compressed);
+        runningBytes += compressed.bytes;
+      }
+
+      setPhotos(nextPhotos);
+      if (warnings.length > 0) {
+        setPhotoError(warnings[0]);
+      }
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Unable to process selected photo.');
+    } finally {
+      setCompressingPhotos(false);
     }
   };
 
@@ -111,22 +153,29 @@ export function TicketDetails({ ticket, onClose }: TicketDetailsProps) {
 
   const handleAddLog = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !newComment.trim()) return;
+    if (!user || (!newComment.trim() && photos.length === 0)) return;
 
     setIsSubmitting(true);
+    setPhotoError(null);
+    const commentText =
+      newComment.trim() ||
+      `Attached ${photos.length} repair photo${photos.length === 1 ? '' : 's'}.`;
+
     try {
       await addDoc(collection(db, 'workLogs'), {
         ticketId: ticket.id,
+        assetId: ticket.assetId || null,
         orgCode: user.orgCode,
         technicianId: user.uid,
-        comment: newComment,
-        photoUrl: photoUrl || null,
+        comment: commentText,
+        photoUrl: photos.length === 1 ? photos[0].dataUrl : null,
+        photoUrls: photos.map((p) => p.dataUrl),
         createdAt: Timestamp.now(),
       });
       setNewComment('');
-      setPhotoUrl('');
+      setPhotos([]);
     } catch (err) {
-      console.error(err);
+      handleFirestoreError(err, OperationType.CREATE, 'workLogs');
     } finally {
       setIsSubmitting(false);
     }
@@ -714,56 +763,112 @@ export function TicketDetails({ ticket, onClose }: TicketDetailsProps) {
         <section className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-widest text-neutral-400 px-2 flex items-center gap-2">
             <MessageSquare className="h-3 w-3" />
-            Work Logs & Photos
+            Work Logs &amp; Photos
           </h3>
           
-          <form onSubmit={handleAddLog} className="bg-white rounded-3xl p-4 shadow-sm border border-neutral-100 space-y-3">
+          <form onSubmit={handleAddLog} className="bg-white dark:bg-neutral-900 rounded-3xl p-4 shadow-sm border border-neutral-100 dark:border-neutral-800 space-y-3">
             <textarea
-              placeholder="Add progress note..."
+              placeholder="Add progress note or repair findings..."
               value={newComment}
               onChange={e => setNewComment(e.target.value)}
-              className="w-full rounded-2xl border-neutral-100 bg-neutral-50 px-4 py-3 text-sm focus:border-neutral-900 focus:ring-0 min-h-[100px]"
+              className="w-full rounded-2xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-4 py-3 text-sm text-neutral-900 dark:text-white focus:border-neutral-900 dark:focus:border-neutral-500 focus:ring-0 min-h-[100px]"
             />
+
+            {photoError && (
+              <div className="flex items-start gap-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{photoError}</span>
+              </div>
+            )}
             
-            {photoUrl && (
-              <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-neutral-200">
-                <img src={photoUrl} alt="Preview" className="w-full h-full object-cover" />
-                <button 
-                  type="button"
-                  onClick={() => setPhotoUrl('')}
-                  className="absolute top-1 right-1 bg-black/50 text-white rounded-full p-0.5"
-                >
-                  <X className="h-3 w-3" />
-                </button>
+            {photos.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 tabular-nums">
+                  <span>Attached Photos ({photos.length}/{MAX_REPAIR_PHOTOS})</span>
+                  <span>
+                    {formatBytes(photos.reduce((acc, p) => acc + p.bytes, 0))} / {formatBytes(MAX_TOTAL_PHOTO_BYTES)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {photos.map((photo, index) => (
+                    <div
+                      key={photo.id}
+                      className="relative aspect-square rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxPhoto({
+                            src: photo.dataUrl,
+                            caption: `${photo.name} (${formatBytes(photo.bytes)})`,
+                          })
+                        }
+                        className="h-full w-full block"
+                        title={`Preview photo ${index + 1}`}
+                      >
+                        <img src={photo.dataUrl} alt={`Preview ${index + 1}`} className="w-full h-full object-cover" />
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== photo.id))}
+                        className="absolute top-1 right-1 h-6 w-6 bg-black/65 hover:bg-red-600 text-white rounded-full flex items-center justify-center transition-colors"
+                        aria-label={`Remove photo ${index + 1}`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input 
                 type="file" 
                 ref={fileInputRef}
                 onChange={handleFileChange}
                 accept="image/*"
                 capture="environment"
+                multiple
+                className="hidden"
+              />
+              <input 
+                type="file" 
+                ref={galleryInputRef}
+                onChange={handleFileChange}
+                accept="image/*"
+                multiple
                 className="hidden"
               />
               <button
                 type="button"
                 onClick={triggerCamera}
-                className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all active:scale-95 ${
-                  photoUrl ? 'bg-blue-50 text-blue-600' : 'bg-neutral-100 text-neutral-400'
+                disabled={compressingPhotos}
+                className={`min-h-[44px] flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all active:scale-95 disabled:opacity-50 ${
+                  photos.length > 0
+                    ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400'
+                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
                 }`}
               >
                 <Camera className="h-4 w-4" />
-                {photoUrl ? 'Stored' : 'Add Photo'}
+                {compressingPhotos ? 'Compressing...' : 'Take Photo'}
+              </button>
+              <button
+                type="button"
+                onClick={() => galleryInputRef.current?.click()}
+                disabled={compressingPhotos}
+                className="min-h-[44px] flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-all active:scale-95 disabled:opacity-50"
+              >
+                <ImagePlus className="h-4 w-4" />
+                Choose Photos
               </button>
               <div className="flex-1" />
               <button
                 type="submit"
-                disabled={isSubmitting || !newComment.trim()}
-                className="rounded-xl bg-neutral-900 px-6 py-2.5 text-xs font-bold text-white shadow-lg active:scale-95 disabled:opacity-50"
+                disabled={isSubmitting || compressingPhotos || (!newComment.trim() && photos.length === 0)}
+                className="min-h-[44px] rounded-xl bg-neutral-900 dark:bg-white px-6 py-2 text-xs font-bold text-white dark:text-neutral-900 shadow-lg active:scale-95 disabled:opacity-50"
               >
-                Post
+                {isSubmitting ? 'Posting...' : 'Post'}
               </button>
             </div>
           </form>
@@ -771,20 +876,66 @@ export function TicketDetails({ ticket, onClose }: TicketDetailsProps) {
           <div className="space-y-3">
             {loading ? (
               <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-6 w-6 border-2 border-neutral-200 border-t-neutral-900" /></div>
-            ) : logs.map(log => (
-              <div key={log.id} className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-100 space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-[10px] font-bold text-neutral-900 uppercase tracking-widest">Update from {log.technicianId === user?.uid ? 'Me' : 'Tech'}</p>
-                  <p className="text-[9px] text-neutral-300">{log.createdAt?.toDate().toLocaleString()}</p>
-                </div>
-                <p className="text-sm text-neutral-600 italic leading-relaxed">"{log.comment}"</p>
-                {log.photoUrl && (
-                  <div className="rounded-xl overflow-hidden border border-neutral-100">
-                    <img src={log.photoUrl} alt="Work log" className="w-full h-48 object-cover" />
+            ) : logs.map(log => {
+              const logPhotos =
+                log.photoUrls && log.photoUrls.length > 0
+                  ? log.photoUrls
+                  : log.photoUrl
+                  ? [log.photoUrl]
+                  : [];
+              const techName =
+                log.technicianId === user?.uid
+                  ? 'Me'
+                  : orgUsers.find((u) => u.uid === log.technicianId)?.displayName || 'Tech';
+
+              return (
+                <div key={log.id} className="bg-white dark:bg-neutral-900 rounded-2xl p-4 shadow-sm border border-neutral-100 dark:border-neutral-800 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold text-neutral-900 dark:text-white uppercase tracking-widest">
+                      Update from {techName}
+                    </p>
+                    <p className="text-[10px] text-neutral-400 tabular-nums">
+                      {log.createdAt?.toDate().toLocaleString()}
+                    </p>
                   </div>
-                )}
-              </div>
-            ))}
+                  <p className="text-sm text-neutral-700 dark:text-neutral-200 leading-relaxed">{log.comment}</p>
+                  {logPhotos.length > 0 && (
+                    <div
+                      className={`grid gap-2 ${
+                        logPhotos.length === 1
+                          ? 'grid-cols-1'
+                          : logPhotos.length === 2
+                          ? 'grid-cols-2'
+                          : 'grid-cols-2 sm:grid-cols-3'
+                      }`}
+                    >
+                      {logPhotos.map((src, idx) => (
+                        <button
+                          key={`${log.id}-photo-${idx}`}
+                          type="button"
+                          onClick={() =>
+                            setLightboxPhoto({
+                              src,
+                              caption: `${techName} · ${log.comment}`,
+                            })
+                          }
+                          className="group relative rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 block"
+                        >
+                          <img
+                            src={src}
+                            alt={`Work log photo ${idx + 1}`}
+                            className={`w-full object-cover ${logPhotos.length === 1 ? 'h-52' : 'h-32'}`}
+                          />
+                          <span className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors flex items-center justify-center">
+                            <ZoomIn className="h-5 w-5 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
       </div>
@@ -797,6 +948,37 @@ export function TicketDetails({ ticket, onClose }: TicketDetailsProps) {
           onClose={() => setViewingAsset(null)}
           onOpenTicket={() => setViewingAsset(null)}
         />
+      )}
+
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-[2600] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxPhoto(null)}
+        >
+          <div
+            className="relative max-w-3xl w-full flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxPhoto(null)}
+              className="self-end p-2 rounded-full bg-white/15 text-white hover:bg-white/25"
+              aria-label="Close photo preview"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={lightboxPhoto.src}
+              alt={lightboxPhoto.caption || 'Work log photo'}
+              className="max-h-[78vh] w-auto rounded-2xl object-contain border border-white/10 shadow-2xl"
+            />
+            {lightboxPhoto.caption && (
+              <p className="text-xs text-neutral-200 text-center max-w-lg">
+                {lightboxPhoto.caption}
+              </p>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

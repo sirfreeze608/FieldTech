@@ -29,11 +29,13 @@ export function parseQrPayload(rawValue: string): ParsedQrTarget {
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
     try {
       const parsed = JSON.parse(trimmed);
-      const id = String(parsed.id || parsed.assetId || parsed.ticketId || parsed.tag || '').trim();
+      const id = String(
+        parsed.id || parsed.assetId || parsed.ticketId || parsed.tag || parsed.nfcTagId || ''
+      ).trim();
       if (parsed.type === 'ticket' || parsed.ticketId) {
         return { kind: 'ticket', identifier: id, raw: trimmed };
       }
-      if (parsed.type === 'asset' || parsed.assetId || parsed.tag) {
+      if (parsed.type === 'asset' || parsed.assetId || parsed.tag || parsed.nfcTagId) {
         return { kind: 'asset', identifier: id, raw: trimmed };
       }
     } catch {
@@ -41,13 +43,13 @@ export function parseQrPayload(rawValue: string): ParsedQrTarget {
     }
   }
 
-  // 2. Deep-link / URL patterns: fieldtech://asset/:id, fieldtech://ticket/:id, https://.../asset/:id
-  const assetUriMatch = trimmed.match(/(?:fieldtech:\/\/|https?:\/\/[^/]+\/)assets?\/([a-zA-Z0-9_-]+)/i);
+  // 2. Deep-link / URL patterns: fieldtech://asset/:id, fieldtech://ticket/:id, nfc://asset/:id, https://.../asset/:id
+  const assetUriMatch = trimmed.match(/(?:fieldtech:\/\/|nfc:\/\/|https?:\/\/[^/]+\/)assets?\/([a-zA-Z0-9_-]+)/i);
   if (assetUriMatch?.[1]) {
     return { kind: 'asset', identifier: assetUriMatch[1], raw: trimmed };
   }
 
-  const ticketUriMatch = trimmed.match(/(?:fieldtech:\/\/|https?:\/\/[^/]+\/)tickets?\/([a-zA-Z0-9_-]+)/i);
+  const ticketUriMatch = trimmed.match(/(?:fieldtech:\/\/|nfc:\/\/|https?:\/\/[^/]+\/)tickets?\/([a-zA-Z0-9_-]+)/i);
   if (ticketUriMatch?.[1]) {
     return { kind: 'ticket', identifier: ticketUriMatch[1], raw: trimmed };
   }
@@ -65,16 +67,20 @@ export function parseQrPayload(rawValue: string): ParsedQrTarget {
     // Ignore malformed URLs
   }
 
-  // 4. Prefixed labels: ASSET:XYZ, EQ:XYZ, TICKET:XYZ, WO:XYZ
-  if (/^(?:ASSET|EQ):/i.test(trimmed)) {
-    return { kind: 'asset', identifier: trimmed.replace(/^(?:ASSET|EQ):/i, '').trim(), raw: trimmed };
+  // 4. Prefixed labels: ASSET:XYZ, EQ:XYZ, NFC:XYZ, TICKET:XYZ, WO:XYZ
+  if (/^(?:ASSET|EQ|NFC):/i.test(trimmed)) {
+    return { kind: 'asset', identifier: trimmed.replace(/^(?:ASSET|EQ|NFC):/i, '').trim(), raw: trimmed };
   }
   if (/^(?:TICKET|WO):/i.test(trimmed)) {
     return { kind: 'ticket', identifier: trimmed.replace(/^(?:TICKET|WO):/i, '').trim(), raw: trimmed };
   }
 
-  // 5. Generic string (could be asset doc ID, assetTag, qrCode string, serialNumber, or ticket ID)
+  // 5. Generic string (could be asset doc ID, assetTag, qrCode, nfcTagId/UID, serialNumber, or ticket ID)
   return { kind: 'unknown', identifier: trimmed, raw: trimmed };
+}
+
+function normalizeTagHex(val: string): string {
+  return val.trim().replace(/[:\-\s]/g, '').toLowerCase();
 }
 
 export function resolveQrMatch(
@@ -85,15 +91,22 @@ export function resolveQrMatch(
   const parsed = parseQrPayload(rawValue);
   const needle = parsed.identifier.toLowerCase();
   const rawLower = parsed.raw.toLowerCase();
+  const needleHex = normalizeTagHex(parsed.identifier);
+  const rawHex = normalizeTagHex(parsed.raw);
 
   const findAsset = (term: string) =>
-    assets.find(
-      (a) =>
+    assets.find((a) => {
+      const nfcLower = a.nfcTagId?.toLowerCase();
+      const nfcHex = a.nfcTagId ? normalizeTagHex(a.nfcTagId) : '';
+      return (
         a.id.toLowerCase() === term ||
         (a.assetTag && a.assetTag.toLowerCase() === term) ||
         (a.qrCode && (a.qrCode.toLowerCase() === term || a.qrCode.toLowerCase() === rawLower)) ||
+        (nfcLower && (nfcLower === term || nfcLower === rawLower)) ||
+        (nfcHex && nfcHex.length >= 6 && (nfcHex === needleHex || nfcHex === rawHex)) ||
         (a.serialNumber && a.serialNumber.toLowerCase() === term)
-    );
+      );
+    });
 
   const findTicket = (term: string) =>
     tickets.find((t) => t.id.toLowerCase() === term);

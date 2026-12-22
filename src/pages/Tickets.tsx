@@ -145,7 +145,7 @@ export function Tickets({ onOpenScanner }: TicketsProps) {
               className="flex items-center gap-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3.5 py-2.5 text-xs font-bold text-neutral-800 dark:text-neutral-100 hover:bg-neutral-50 dark:hover:bg-neutral-800 active:scale-95 transition-all whitespace-nowrap shrink-0"
             >
               <QrCode className="h-4 w-4" />
-              Scan QR
+              Scan QR / NFC
             </button>
           )}
           <button

@@ -70,7 +70,7 @@ export function Home({ onOpenTrades, onNavigate, onOpenScanner }: HomeProps) {
               className="flex items-center gap-2 rounded-xl bg-neutral-900 dark:bg-white px-4 py-2.5 text-xs font-bold text-white dark:text-neutral-900 shadow-lg active:scale-95 transition-all whitespace-nowrap shrink-0"
             >
               <QrCode className="h-4 w-4" />
-              Scan QR
+              Scan QR / NFC
             </button>
           )}
           <div className="flex flex-col items-end">

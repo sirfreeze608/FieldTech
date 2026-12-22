@@ -49,7 +49,7 @@ export function Layout({ children, activeTab, setActiveTab, onOpenScanner }: Lay
               className="mb-5 flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-4 py-2.5 text-xs font-bold text-neutral-900 dark:text-white hover:bg-neutral-100 dark:hover:bg-neutral-700 active:scale-[0.98] transition-all whitespace-nowrap"
             >
               <QrCode className="h-4 w-4" />
-              Scan Equipment QR
+              Scan QR / NFC
             </button>
           )}
 

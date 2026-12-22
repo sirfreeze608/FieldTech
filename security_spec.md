@@ -6,7 +6,8 @@
 - **Organization Isolation**: Users can only read/write data sharing their `orgCode`.
 - **Clock Integrity**: A `timeEntry` must belong to the user (`userId`) who created it and match their `orgCode`. Only the user can clock in/out; managers can amend/delete org entries.
 - **Ticket / Work Order Lifecycle**: Multi-trade work orders (`mason`, `carpenter`, `framer`, `hvac`, `electrician`, `plumber`, `welder`, `roofer`, `it`, `general`) can be created by authenticated users in the same org with bounded trade/category/permit/materials/assetId metadata. Technicians may only update `status`, `assignedTo`, `updatedAt`, and `materials`.
-- **Equipment Assets & QR Labels**: Equipment assets require valid `orgCode` membership, strict document ID format (`isValidId`), bounded specs (`name`, `type`, `status`, `assetTag`, `qrCode`, `serialNumber`), and restrict delete operations to admins/dispatchers.
+- **Equipment Assets & QR/NFC Labels**: Equipment assets require valid `orgCode` membership, strict document ID format (`isValidId`), bounded specs (`name`, `type`, `status`, `assetTag`, `qrCode`, `nfcTagId`, `serialNumber`), service record snapshot fields (`lastServicedAt`, `lastServicedBy`, `lastRepairNote`, `lastRepairPhotoUrl`), and restrict delete operations to admins/dispatchers.
+- **Work Logs & Repair Photos**: Work logs enforce `technicianId == request.auth.uid`, org membership, `isValidId(logId)`, bounded comments, and compressed image batches (`photoUrls` <= 6 items, size-capped per entry).
 - **Message Integrity**: Messages must have the correct `senderId` and `orgCode`.
 - **Admin Overrides**: Managers/Admins can perform management tasks within their org.
 

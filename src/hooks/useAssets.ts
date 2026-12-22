@@ -11,6 +11,7 @@ export interface Asset {
   name: string;
   assetTag?: string;
   qrCode?: string;
+  nfcTagId?: string;
   type: string;
   trade?: TradeId;
   siteId: string;
@@ -21,6 +22,9 @@ export interface Asset {
   status: AssetStatus;
   linkedTicketId?: string | null;
   lastServicedAt?: string | null;
+  lastServicedBy?: string | null;
+  lastRepairNote?: string | null;
+  lastRepairPhotoUrl?: string | null;
   nextServiceDue?: string | null;
   notes?: string;
   createdBy?: string;

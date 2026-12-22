@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { db, collection, query, orderBy, onSnapshot, where, Timestamp } from '../lib/firebase';
+import { handleFirestoreError, OperationType } from '../lib/error-handler';
 
 export interface WorkLog {
   id: string;
+  orgCode?: string;
   ticketId: string;
+  assetId?: string | null;
   technicianId: string;
   comment: string;
-  photoUrl?: string;
+  photoUrl?: string | null;
+  photoUrls?: string[];
   createdAt: Timestamp;
 }
 
@@ -30,7 +34,7 @@ export function useWorkLogs(ticketId: string, orgCode?: string) {
         setLogs(docs);
         setLoading(false);
       }, (error) => {
-        console.error("Firestore Error (WorkLogs):", error);
+        handleFirestoreError(error, OperationType.LIST, 'workLogs');
         setLoading(false);
       });
 

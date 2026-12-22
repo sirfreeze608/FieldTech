@@ -31,7 +31,7 @@ function AppWorkspace() {
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [scannedAsset, setScannedAsset] = useState<Asset | null>(null);
   const [scannedTicket, setScannedTicket] = useState<Ticket | null>(null);
-  const [prefillAssetQr, setPrefillAssetQr] = useState<string | null>(null);
+  const [prefillAssetTag, setPrefillAssetTag] = useState<{ value: string; source: 'qr' | 'nfc' } | null>(null);
 
   const { assets } = useAssets(user?.orgCode);
   const { tickets } = useTickets(undefined, user?.orgCode);
@@ -60,8 +60,8 @@ function AppWorkspace() {
     setActiveTab(page);
   };
 
-  const handleRegisterNewAssetFromQr = (qrCodeValue: string) => {
-    setPrefillAssetQr(qrCodeValue);
+  const handleRegisterNewAssetFromTag = (tagValue: string, source: 'qr' | 'nfc' = 'qr') => {
+    setPrefillAssetTag({ value: tagValue, source });
     setActiveTab('assets');
   };
 
@@ -81,8 +81,8 @@ function AppWorkspace() {
         return (
           <Assets
             onOpenScanner={() => setIsScannerOpen(true)}
-            prefillQr={prefillAssetQr}
-            onClearPrefillQr={() => setPrefillAssetQr(null)}
+            prefillTag={prefillAssetTag}
+            onClearPrefillTag={() => setPrefillAssetTag(null)}
           />
         );
       case 'trades':
@@ -137,7 +137,7 @@ function AppWorkspace() {
           setScannedAsset(null);
           setScannedTicket(ticket);
         }}
-        onRegisterNewAsset={handleRegisterNewAssetFromQr}
+        onRegisterNewAsset={handleRegisterNewAssetFromTag}
       />
 
       {scannedAsset && (

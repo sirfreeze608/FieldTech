@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { QrCode, Plus, Search, MapPin, ChevronRight, Ticket as TicketIcon, Wrench } from 'lucide-react';
+import { QrCode, Nfc, Plus, Search, MapPin, ChevronRight, Ticket as TicketIcon, Wrench } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { useAssets, Asset, AssetStatus } from '../hooks/useAssets';
 import { useSites } from '../hooks/useSites';
@@ -14,11 +14,11 @@ import { TicketDetails } from '../components/TicketDetails';
 
 interface AssetsProps {
   onOpenScanner: () => void;
-  prefillQr?: string | null;
-  onClearPrefillQr?: () => void;
+  prefillTag?: { value: string; source: 'qr' | 'nfc' } | null;
+  onClearPrefillTag?: () => void;
 }
 
-export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsProps) {
+export function Assets({ onOpenScanner, prefillTag, onClearPrefillTag }: AssetsProps) {
   const { user } = useStore();
   const { assets, loading } = useAssets(user?.orgCode);
   const { sites } = useSites(user?.orgCode);
@@ -41,6 +41,7 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
     locationId: '',
     assetTag: '',
     qrCode: '',
+    nfcTagId: '',
     manufacturer: '',
     model: '',
     serialNumber: '',
@@ -50,16 +51,17 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
   });
 
   useEffect(() => {
-    if (prefillQr) {
+    if (prefillTag) {
       setForm((prev) => ({
         ...prev,
-        qrCode: prefillQr,
-        assetTag: prev.assetTag || prefillQr.slice(0, 24),
+        qrCode: prefillTag.source === 'qr' ? prefillTag.value : prev.qrCode,
+        nfcTagId: prefillTag.source === 'nfc' ? prefillTag.value : prev.nfcTagId,
+        assetTag: prev.assetTag || prefillTag.value.slice(0, 24),
       }));
       setIsAdding(true);
-      onClearPrefillQr?.();
+      onClearPrefillTag?.();
     }
-  }, [prefillQr, onClearPrefillQr]);
+  }, [prefillTag, onClearPrefillTag]);
 
   const filteredAssets = assets.filter((a) => {
     const q = search.toLowerCase();
@@ -70,7 +72,8 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
       (a.assetTag || '').toLowerCase().includes(q) ||
       (a.serialNumber || '').toLowerCase().includes(q) ||
       (a.manufacturer || '').toLowerCase().includes(q) ||
-      (a.qrCode || '').toLowerCase().includes(q);
+      (a.qrCode || '').toLowerCase().includes(q) ||
+      (a.nfcTagId || '').toLowerCase().includes(q);
     const matchesTrade = tradeFilter === 'all' || (a.trade || 'general') === tradeFilter;
     const matchesStatus = statusFilter === 'all' || a.status === statusFilter;
     return matchesSearch && matchesTrade && matchesStatus;
@@ -95,6 +98,7 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
         locationId: form.locationId.trim(),
         assetTag: generatedTag,
         qrCode: form.qrCode.trim() || buildAssetQrValue(assetRef.id),
+        nfcTagId: form.nfcTagId.trim() || null,
         manufacturer: form.manufacturer.trim(),
         model: form.model.trim(),
         serialNumber: form.serialNumber.trim(),
@@ -116,6 +120,7 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
         locationId: '',
         assetTag: '',
         qrCode: '',
+        nfcTagId: '',
         manufacturer: '',
         model: '',
         serialNumber: '',
@@ -123,7 +128,7 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
         nextServiceDue: '',
         notes: '',
       });
-      setSelectedAsset({ id: assetRef.id, ...payload } as Asset);
+      setSelectedAsset({ id: assetRef.id, ...payload, nfcTagId: payload.nfcTagId || undefined } as Asset);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'assets');
     } finally {
@@ -136,10 +141,10 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            Equipment &amp; QR Assets
+            Equipment &amp; QR / NFC Assets
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            Scan equipment QR labels to inspect specs, print tags, or launch maintenance tickets
+            Scan equipment QR labels or tap NFC tags to inspect specs, pair tags, or launch tickets
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -149,7 +154,7 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
             className="flex items-center gap-2 rounded-xl bg-neutral-900 dark:bg-white px-4 py-2.5 text-xs font-bold text-white dark:text-neutral-900 shadow-lg active:scale-95 transition-all whitespace-nowrap shrink-0"
           >
             <QrCode className="h-4 w-4" />
-            Scan Equipment QR
+            Scan QR / NFC
           </button>
           <button
             type="button"
@@ -168,7 +173,7 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
           <input
             type="text"
-            placeholder="Search by equipment name, tag, serial, or QR payload..."
+            placeholder="Search by equipment name, tag, serial, QR, or NFC ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-10 py-3 text-sm dark:text-white focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white"
@@ -244,7 +249,7 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
             <Wrench className="h-8 w-8 text-neutral-300 dark:text-neutral-700 mx-auto" />
             <p className="text-sm font-medium text-neutral-500">
               {assets.length === 0
-                ? 'No equipment assets registered yet. Add equipment or scan a QR label.'
+                ? 'No equipment assets registered yet. Add equipment or scan a QR/NFC tag.'
                 : 'No equipment matches your current filter.'}
             </p>
             <div className="flex items-center justify-center gap-2 pt-1">
@@ -253,7 +258,7 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
                 onClick={onOpenScanner}
                 className="px-4 py-2 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-bold"
               >
-                Scan QR Label
+                Scan QR / NFC Tag
               </button>
               <button
                 type="button"
@@ -326,6 +331,15 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono">SN: {asset.serialNumber}</span>
+                    </>
+                  )}
+                  {asset.nfcTagId && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 font-mono text-neutral-500 dark:text-neutral-300">
+                        <Nfc className="h-3.5 w-3.5" />
+                        NFC Paired
+                      </span>
                     </>
                   )}
                   {openWorkOrders.length > 0 && (
@@ -458,16 +472,29 @@ export function Assets({ onOpenScanner, prefillQr, onClearPrefillQr }: AssetsPro
                 </div>
               </div>
 
-              <div>
-                <label className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                  Custom QR Tag Value (Optional)
-                </label>
-                <input
-                  placeholder="Leave blank to auto-generate fieldtech://asset/..."
-                  value={form.qrCode}
-                  onChange={(e) => setForm({ ...form, qrCode: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-3 py-2.5 text-xs font-mono dark:text-white"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                    Custom QR Tag Value (Optional)
+                  </label>
+                  <input
+                    placeholder="Auto-generated fieldtech://asset/..."
+                    value={form.qrCode}
+                    onChange={(e) => setForm({ ...form, qrCode: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-3 py-2.5 text-xs font-mono dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                    NFC Tag UID / ID (Optional)
+                  </label>
+                  <input
+                    placeholder="e.g. 04:A1:3F:92:1B:6D:80"
+                    value={form.nfcTagId}
+                    onChange={(e) => setForm({ ...form, nfcTagId: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-3 py-2.5 text-xs font-mono dark:text-white"
+                  />
+                </div>
               </div>
 
               <div className="flex gap-3 pt-2">

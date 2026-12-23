@@ -8,8 +8,12 @@
 - **Ticket / Work Order Lifecycle**: Multi-trade work orders (`mason`, `carpenter`, `framer`, `hvac`, `electrician`, `plumber`, `welder`, `roofer`, `it`, `general`) can be created by authenticated users in the same org with bounded trade/category/permit/materials/assetId metadata. Technicians may only update `status`, `assignedTo`, `updatedAt`, and `materials`.
 - **Equipment Assets & QR/NFC Labels**: Equipment assets require valid `orgCode` membership, strict document ID format (`isValidId`), bounded specs (`name`, `type`, `status`, `assetTag`, `qrCode`, `nfcTagId`, `serialNumber`), service record snapshot fields (`lastServicedAt`, `lastServicedBy`, `lastRepairNote`, `lastRepairPhotoUrl`), and restrict delete operations to admins/dispatchers.
 - **Work Logs & Repair Photos**: Work logs enforce `technicianId == request.auth.uid`, org membership, `isValidId(logId)`, bounded comments, and compressed image batches (`photoUrls` <= 6 items, size-capped per entry).
-- **Message Integrity**: Messages must have the correct `senderId` and `orgCode`.
-- **Admin Overrides**: Managers/Admins can perform management tasks within their org.
+- **Message Integrity**: Messages must have the correct `senderId`, valid `channelId`, bounded text length, and matching `orgCode`.
+- **Verified Email Lookups**: Email-based reads during onboarding (`users`, `invites`) require `email_verified == true`.
+- **Immutable Organization Scoping**: `orgCode` cannot be mutated after creation on tickets, assets, time entries, channels, floorplans, invites, sites, or tasks.
+- **Document ID & Schema Checks**: Single-document reads and writes enforce `isValidId` and schema validators across collections including `floorplans` and `invites`.
+- **Invite Email API Protection**: `POST /api/send-invite` verifies a Firebase Auth ID token, enforces per-user and per-IP rate limiting, validates email/role/orgCode, escapes HTML in email bodies, and sets safe HTTP headers.
+- **Admin Overrides**: Managers/Dispatchers can only manage records and user profiles within their own `orgCode`.
 
 ## 2. The "Dirty Dozen" Payloads
 

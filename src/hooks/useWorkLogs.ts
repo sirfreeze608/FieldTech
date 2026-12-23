@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db, collection, query, orderBy, onSnapshot, where, Timestamp } from '../lib/firebase';
+import { db, collection, query, orderBy, onSnapshot, where, Timestamp, limit } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 
 export interface WorkLog {
@@ -26,7 +26,8 @@ export function useWorkLogs(ticketId: string, orgCode?: string) {
         collection(db, 'workLogs'),
         where('orgCode', '==', orgCode),
         where('ticketId', '==', ticketId),
-        orderBy('createdAt', 'desc')
+        orderBy('createdAt', 'desc'),
+        limit(100)
       );
 
       const unsubscribe = onSnapshot(q, (snapshot) => {

@@ -1,17 +1,20 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { auth, signIn, db, getDoc, doc, setDoc } from '../lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useStore } from '../store/useStore';
-import { LogIn, Loader2 } from 'lucide-react';
+import { LogIn, Loader2, AlertCircle } from 'lucide-react';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 import { BrandLogo } from './BrandLogo';
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const { user, setUser, isAuthReady, setAuthReady } = useStore();
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       try {
+        setAuthError(null);
         if (firebaseUser) {
           const userDoc = await getDoc(doc(db, 'users', firebaseUser.uid));
           if (userDoc.exists()) {
@@ -31,7 +34,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
               uid: firebaseUser.uid,
               displayName: firebaseUser.displayName || 'Technician',
               email: firebaseUser.email || '',
-              orgCode: 'DEFAULT', // Default organization for new signups
+              orgCode: 'DEFAULT',
               role: 'technician',
               trade: 'general',
               skills: [],
@@ -45,6 +48,8 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         }
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, firebaseUser ? `users/${firebaseUser.uid}` : 'users');
+        setAuthError('Unable to load your profile right now. Please try signing in again.');
+        setUser(null);
       } finally {
         setAuthReady(true);
       }
@@ -52,6 +57,24 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
     return () => unsubscribe();
   }, [setUser, setAuthReady]);
+
+  const handleSignIn = async () => {
+    setAuthError(null);
+    setSigningIn(true);
+    try {
+      await signIn();
+    } catch (error: any) {
+      if (error?.code === 'auth/popup-closed-by-user') {
+        setAuthError('Sign-in was canceled before finishing.');
+      } else if (error?.code === 'auth/popup-blocked') {
+        setAuthError('Your browser blocked the sign-in window. Please allow pop-ups and try again.');
+      } else {
+        setAuthError('Sign-in failed. Please try again.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
 
   if (!isAuthReady) {
     return (
@@ -69,12 +92,19 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
           <h1 className="mb-1.5 text-3xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">Field Tech</h1>
           <p className="text-sm text-neutral-500 dark:text-neutral-400">Multi-Trade Field Operations &amp; Collaboration</p>
         </div>
+        {authError && (
+          <div className="mb-4 flex w-full max-w-xs items-start gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-left text-xs font-medium text-red-700 dark:text-red-300">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{authError}</span>
+          </div>
+        )}
         <button
-          onClick={signIn}
-          className="flex w-full max-w-xs items-center justify-center gap-3 rounded-xl bg-neutral-900 dark:bg-neutral-100 px-6 py-4 text-lg font-semibold text-white dark:text-neutral-900 transition-all hover:bg-neutral-800 dark:hover:bg-neutral-200 active:scale-[0.98]"
+          onClick={handleSignIn}
+          disabled={signingIn}
+          className="flex w-full max-w-xs items-center justify-center gap-3 rounded-xl bg-neutral-900 dark:bg-neutral-100 px-6 py-4 text-lg font-semibold text-white dark:text-neutral-900 transition-all hover:bg-neutral-800 dark:hover:bg-neutral-200 active:scale-[0.98] disabled:opacity-60"
         >
-          <LogIn className="h-5 w-5" />
-          Sign in with Google
+          {signingIn ? <Loader2 className="h-5 w-5 animate-spin" /> : <LogIn className="h-5 w-5" />}
+          {signingIn ? 'Signing in...' : 'Sign in with Google'}
         </button>
       </div>
     );

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { db, collection, query, where, onSnapshot, doc, updateDoc } from '../lib/firebase';
+import { db, collection, query, where, onSnapshot, doc, updateDoc, limit } from '../lib/firebase';
 import { useStore } from '../store/useStore';
+import { handleFirestoreError, OperationType } from '../lib/error-handler';
 
 import type { TradeId } from '../lib/trades';
 
@@ -24,7 +25,9 @@ export function useLocationTracking() {
   const { user } = useStore();
 
   useEffect(() => {
-    if (!user || user.role !== 'technician') return;
+    if (!user || user.role !== 'technician' || typeof navigator === 'undefined' || !navigator.geolocation) {
+      return;
+    }
 
     const watchId = navigator.geolocation.watchPosition(
       async (position) => {
@@ -38,11 +41,11 @@ export function useLocationTracking() {
             lastActive: new Date().toISOString(),
           });
         } catch (error) {
-          console.error("Location update failed:", error);
+          handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
         }
       },
-      (error) => console.error("Geolocation error:", error),
-      { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+      (error) => console.warn("Geolocation error:", error.message),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
@@ -54,11 +57,16 @@ export function useOrgUsers(orgCode?: string) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!orgCode) return;
+    if (!orgCode) {
+      setUsers([]);
+      setLoading(false);
+      return;
+    }
 
     const q = query(
       collection(db, 'users'),
-      where('orgCode', '==', orgCode)
+      where('orgCode', '==', orgCode),
+      limit(200)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -66,7 +74,7 @@ export function useOrgUsers(orgCode?: string) {
       setUsers(docs);
       setLoading(false);
     }, (error) => {
-      console.error("Firestore Error (Org Users):", error);
+      handleFirestoreError(error, OperationType.LIST, 'users');
       setLoading(false);
     });
 

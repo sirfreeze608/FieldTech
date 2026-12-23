@@ -26,6 +26,14 @@ export function TimeManagement() {
     setEditOut(entry.clockOut ? format(entry.clockOut.toDate(), "yyyy-MM-dd'T'HH:mm") : '');
   };
 
+  const escapeCsvCell = (value: unknown): string => {
+    let str = String(value ?? '');
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  };
+
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEntry) return;
@@ -35,16 +43,40 @@ export function TimeManagement() {
     try {
       const clockInDate = new Date(editIn);
       const clockOutDate = editOut ? new Date(editOut) : null;
+
+      if (Number.isNaN(clockInDate.getTime())) {
+        setFeedback('Please provide a valid clock-in date and time.');
+        setSaving(false);
+        return;
+      }
+
+      if (clockOutDate && Number.isNaN(clockOutDate.getTime())) {
+        setFeedback('Please provide a valid clock-out date and time.');
+        setSaving(false);
+        return;
+      }
+
+      if (clockOutDate && clockOutDate.getTime() <= clockInDate.getTime()) {
+        setFeedback('Clock-out time must be after clock-in time.');
+        setSaving(false);
+        return;
+      }
       
       let totalMinutes = 0;
       if (clockOutDate) {
         totalMinutes = Math.round((clockOutDate.getTime() - clockInDate.getTime()) / 60000);
+        if (totalMinutes > 10080) {
+          setFeedback('Single shift duration cannot exceed 7 days (10,080 minutes).');
+          setSaving(false);
+          return;
+        }
       }
 
       await updateDoc(doc(db, 'timeEntries', editingEntry.id), {
         clockIn: Timestamp.fromDate(clockInDate),
         clockOut: clockOutDate ? Timestamp.fromDate(clockOutDate) : null,
         totalMinutes: totalMinutes > 0 ? totalMinutes : null,
+        status: clockOutDate ? 'completed' : 'active',
         lastEditedBy: user?.uid,
         lastEditedAt: Timestamp.now()
       });
@@ -77,25 +109,27 @@ export function TimeManagement() {
       const entryUid = entry.userId || entry.uid;
       const tech = users.find(u => u.uid === entryUid);
       return [
-        tech?.displayName || 'Unknown',
-        tech?.email || 'N/A',
-        tech?.role || 'N/A',
-        getTrade(tech?.trade).label,
-        entry.clockIn.toDate().toISOString(),
-        entry.clockOut ? entry.clockOut.toDate().toISOString() : 'N/A',
-        entry.totalMinutes || '0'
+        escapeCsvCell(tech?.displayName || 'Unknown'),
+        escapeCsvCell(tech?.email || 'N/A'),
+        escapeCsvCell(tech?.role || 'N/A'),
+        escapeCsvCell(getTrade(tech?.trade).label),
+        escapeCsvCell(entry.clockIn.toDate().toISOString()),
+        escapeCsvCell(entry.clockOut ? entry.clockOut.toDate().toISOString() : 'N/A'),
+        escapeCsvCell(entry.totalMinutes || '0')
       ].join(',');
     });
 
-    const csvContent = [headers.join(','), ...rows].join('\n');
+    const csvContent = [headers.map(escapeCsvCell).join(','), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `TimeLogs_${user?.orgCode}_${format(new Date(), 'yyyy-MM-dd')}.csv`);
+    const safeOrg = (user?.orgCode || 'ORG').replace(/[^A-Z0-9_-]/gi, '');
+    link.setAttribute('download', `TimeLogs_${safeOrg}_${format(new Date(), 'yyyy-MM-dd')}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (

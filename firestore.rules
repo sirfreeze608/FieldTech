@@ -10,7 +10,7 @@ service cloud.firestore {
     }
 
     // ==========================================
-    // PHASE 3: PRIMITIVE DEFINITIONS
+    // PRIMITIVE DEFINITIONS
     // ==========================================
     function isSignedIn() {
       return request.auth != null;
@@ -19,9 +19,17 @@ service cloud.firestore {
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
     
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOrgCode(code) {
+      return code is string && code.size() >= 2 && code.size() <= 32 && code.matches('^[A-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -32,7 +40,6 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // AUTH TOKENS NEVER CONTAIN ROLES. MUST LOOK UP.
     // Memoized get() for the current user's profile
     function getUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
@@ -42,40 +49,49 @@ service cloud.firestore {
       return isSignedIn() && getUserData().orgCode == orgCode;
     }
 
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == "ykudjawu@gmail.com";
+    }
+
     function isAdmin() {
       return isSignedIn() && (
-        getUserData().role in ['manager', 'dispatcher'] || 
-        (request.auth.token.email == "ykudjawu@gmail.com" && request.auth.token.email_verified == true)
+        getUserData().role in ['manager', 'dispatcher'] ||
+        isBootstrappedAdmin()
       );
     }
 
     // ==========================================
-    // PHASE 4: VALIDATION BLUEPRINTS
+    // VALIDATION BLUEPRINTS
     // ==========================================
 
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'email', 'role', 'orgCode']) &&
              data.keys().size() >= 4 &&
-             data.uid is string && data.uid.size() <= 128 &&
+             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
              data.email is string && data.email.size() <= 256 &&
              data.role in ['technician', 'dispatcher', 'manager'] &&
-             data.orgCode is string && data.orgCode.size() <= 32 &&
+             isValidOrgCode(data.orgCode) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
              (!('trade' in data) || (data.trade is string && data.trade.size() <= 40)) &&
              (!('skills' in data) || (data.skills is list && data.skills.size() <= 30));
     }
 
     function isValidTicket(data) {
       return data.keys().hasAll(['title', 'status', 'priority', 'siteId', 'orgCode']) &&
-             data.title is string && data.title.size() <= 200 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
              data.status in ['open', 'in-progress', 'resolved', 'closed'] &&
              data.priority in ['low', 'medium', 'high', 'critical'] &&
              data.siteId is string && data.siteId.size() <= 128 &&
-             data.orgCode is string && data.orgCode.size() <= 32 &&
+             isValidOrgCode(data.orgCode) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 4000)) &&
              (!('trade' in data) || (data.trade is string && data.trade.size() <= 40)) &&
              (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
              (!('permitRequired' in data) || data.permitRequired is bool) &&
              (!('materials' in data) || (data.materials is list && data.materials.size() <= 50)) &&
-             (!('assetId' in data) || data.assetId == null || (data.assetId is string && data.assetId.size() <= 128));
+             (!('assetId' in data) || data.assetId == null || (data.assetId is string && data.assetId.size() <= 128)) &&
+             (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128));
     }
 
     function isValidAsset(data) {
@@ -83,7 +99,7 @@ service cloud.firestore {
              data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
              data.type is string && data.type.size() >= 1 && data.type.size() <= 80 &&
              data.siteId is string && data.siteId.size() <= 128 &&
-             data.orgCode is string && data.orgCode.size() <= 32 &&
+             isValidOrgCode(data.orgCode) &&
              data.status in ['operational', 'needs-service', 'out-of-service', 'retired'] &&
              (!('trade' in data) || (data.trade is string && data.trade.size() <= 40)) &&
              (!('assetTag' in data) || (data.assetTag is string && data.assetTag.size() <= 64)) &&
@@ -107,7 +123,7 @@ service cloud.firestore {
       return data.keys().hasAll(['ticketId', 'technicianId', 'comment', 'orgCode']) &&
              data.ticketId is string && data.ticketId.size() >= 1 && data.ticketId.size() <= 128 &&
              data.technicianId == request.auth.uid &&
-             data.orgCode is string && data.orgCode.size() >= 1 && data.orgCode.size() <= 32 &&
+             isValidOrgCode(data.orgCode) &&
              data.comment is string && data.comment.size() <= 2000 &&
              (!('assetId' in data) || data.assetId == null || (data.assetId is string && data.assetId.size() <= 128)) &&
              (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 350000)) &&
@@ -120,39 +136,64 @@ service cloud.firestore {
 
     function isValidTimeEntry(data) {
       return data.keys().hasAll(['userId', 'orgCode', 'clockIn', 'status']) &&
-             data.userId == request.auth.uid &&
-             data.orgCode is string &&
-             data.status in ['active', 'completed'];
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidOrgCode(data.orgCode) &&
+             data.status in ['active', 'completed'] &&
+             (!('totalMinutes' in data) || data.totalMinutes == null || (data.totalMinutes is number && data.totalMinutes >= 0 && data.totalMinutes <= 10080));
     }
 
     function isValidMessage(data) {
       return data.keys().hasAll(['text', 'senderId', 'channelId', 'orgCode']) &&
-             data.text is string && data.text.size() <= 5000 &&
-             data.senderId == request.auth.uid;
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 5000 &&
+             data.senderId == request.auth.uid &&
+             data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 128 &&
+             isValidOrgCode(data.orgCode) &&
+             (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 128));
     }
 
     function isValidChannel(data) {
       return data.keys().hasAll(['name', 'type', 'orgCode', 'createdBy']) &&
-             data.name is string && data.name.size() <= 50 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
              data.type in ['public', 'private'] &&
-             data.orgCode is string &&
-             data.createdBy == request.auth.uid;
+             isValidOrgCode(data.orgCode) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             (!('memberIds' in data) || (data.memberIds is list && data.memberIds.size() <= 500));
+    }
+
+    function isValidFloorplan(data) {
+      return data.keys().hasAll(['siteId', 'orgCode', 'name', 'url']) &&
+             data.siteId is string && data.siteId.size() >= 1 && data.siteId.size() <= 128 &&
+             isValidOrgCode(data.orgCode) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.url is string && data.url.size() <= 2000 &&
+             (data.url.matches('^https://.*') || data.url.matches('^http://.*'));
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll(['email', 'role', 'status', 'orgCode']) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+             data.role in ['technician', 'dispatcher', 'manager'] &&
+             data.status in ['pending', 'accepted'] &&
+             isValidOrgCode(data.orgCode) &&
+             (!('trade' in data) || (data.trade is string && data.trade.size() <= 40)) &&
+             (!('inviterName' in data) || (data.inviterName is string && data.inviterName.size() <= 120));
     }
 
     function isValidSite(data) {
       return data.keys().hasAll(['name', 'address', 'orgCode']) &&
-             data.name is string && data.name.size() <= 100 &&
-             data.address is string && data.address.size() <= 300 &&
-             data.orgCode is string;
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.address is string && data.address.size() >= 1 && data.address.size() <= 300 &&
+             isValidOrgCode(data.orgCode) &&
+             (!('status' in data) || data.status in ['active', 'inactive']);
     }
 
     function isValidTask(data) {
       return data.keys().hasAll(['title', 'status', 'assignedTo', 'orgCode', 'createdBy']) &&
-             data.title is string && data.title.size() <= 200 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
              data.status in ['pending', 'completed'] &&
-             data.orgCode is string && data.orgCode.size() <= 32 &&
+             isValidOrgCode(data.orgCode) &&
              data.assignedTo is string && data.assignedTo.size() <= 128 &&
-             data.createdBy == request.auth.uid &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
              (!('trade' in data) || (data.trade is string && data.trade.size() <= 40));
     }
 
@@ -170,83 +211,126 @@ service cloud.firestore {
 
     // Users
     match /users/{uid} {
-      // Allow read if profile owner or same org member
-      allow get: if isSignedIn() && (isOwner(uid) || isOrgMember(existing().orgCode));
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isOrgMember(existing().orgCode) || isBootstrappedAdmin());
       
-      // Allow listing if member of ORG or searching for OWN email (onboarding)
+      // Allow listing within org or finding own verified email during onboarding
       allow list: if isSignedIn() && (
-        isOrgMember(resource.data.orgCode) || 
-        resource.data.email == request.auth.token.email
+        isOrgMember(resource.data.orgCode) ||
+        (isEmailVerified() && resource.data.email == request.auth.token.email) ||
+        isBootstrappedAdmin()
       );
       
-      allow create: if isOwner(uid) && 
-                      isValidUser(incoming()) && 
-                      incoming().role == 'technician' && 
+      allow create: if isOwner(uid) &&
+                      isValidId(uid) &&
+                      isValidUser(incoming()) &&
+                      incoming().uid == uid &&
+                      incoming().role == 'technician' &&
                       incoming().orgCode == 'DEFAULT';
       
-      allow update: if isSignedIn() && (isOwner(uid) || isAdmin()) && (
-        // Case 1: Existing member or Admin (Restrict role/org change)
-        (existing().orgCode != 'DEFAULT' && !isAdmin() && 
+      allow update: if isSignedIn() && isValidId(uid) && isValidUser(incoming()) && (
+        // Case 1: Existing non-admin member updating own profile (cannot change role, orgCode, uid, or email)
+        (isOwner(uid) &&
+         existing().orgCode != 'DEFAULT' &&
+         !isAdmin() &&
          incoming().role == existing().role &&
          incoming().orgCode == existing().orgCode &&
+         incoming().uid == existing().uid &&
+         incoming().email == existing().email) ||
+        // Case 2: Onboarding transition from DEFAULT (cannot change uid or email; role restricted)
+        (isOwner(uid) &&
+         existing().orgCode == 'DEFAULT' &&
+         incoming().uid == existing().uid &&
+         incoming().email == existing().email &&
+         incoming().orgCode != 'DEFAULT' &&
+         incoming().role in ['technician', 'manager']) ||
+        // Case 3: Org manager/dispatcher updating a member strictly within the same org
+        (isAdmin() &&
+         isOrgMember(existing().orgCode) &&
+         incoming().orgCode == existing().orgCode &&
          incoming().uid == existing().uid) ||
-        // Case 2: Onboarding (Allow changing from DEFAULT)
-        (isOwner(uid) && existing().orgCode == 'DEFAULT') ||
-        // Case 3: Admin override
-        isAdmin()
+        // Case 4: Verified bootstrapped admin
+        isBootstrappedAdmin()
       );
     }
 
     // Tickets
     match /tickets/{ticketId} {
-      allow read: if isSignedIn() && isOrgMember(resource.data.orgCode);
-      allow create: if isSignedIn() && isOrgMember(incoming().orgCode) && isValidTicket(incoming());
-      allow update: if isSignedIn() && isOrgMember(existing().orgCode) && isValidTicket(incoming()) && (
-        isAdmin() ||
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedTo', 'updatedAt', 'materials'])
-      );
-      allow delete: if isAdmin() && isOrgMember(existing().orgCode);
+      allow get: if isSignedIn() && isValidId(ticketId) && isOrgMember(resource.data.orgCode);
+      allow list: if isSignedIn() && isOrgMember(resource.data.orgCode);
+      allow create: if isSignedIn() && isValidId(ticketId) && isOrgMember(incoming().orgCode) && isValidTicket(incoming());
+      allow update: if isSignedIn() && isValidId(ticketId) && isOrgMember(existing().orgCode) && isValidTicket(incoming()) &&
+                      incoming().orgCode == existing().orgCode && (
+                        isAdmin() ||
+                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedTo', 'updatedAt', 'materials'])
+                      );
+      allow delete: if isAdmin() && isValidId(ticketId) && isOrgMember(existing().orgCode);
     }
 
     // TimeEntries (The Clock)
     match /timeEntries/{entryId} {
-      // Optimized read: owner check first as it doesn't require get()
-      allow read: if isSignedIn() && (
-        resource.data.userId == request.auth.uid || 
+      allow get: if isSignedIn() && isValidId(entryId) && (
+        resource.data.userId == request.auth.uid ||
+        (isAdmin() && isOrgMember(resource.data.orgCode))
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
         (isAdmin() && isOrgMember(resource.data.orgCode))
       );
       
-      allow create: if isSignedIn() && isValidTimeEntry(incoming()) && isOrgMember(incoming().orgCode);
-      
-      allow update: if isSignedIn() && 
-                      isOwner(existing().userId) && 
+      allow create: if isSignedIn() &&
+                      isValidId(entryId) &&
                       isValidTimeEntry(incoming()) &&
-                      incoming().userId == existing().userId &&
-                      incoming().clockIn == existing().clockIn &&
-                      incoming().diff(existing()).affectedKeys().hasOnly(['clockOut', 'status']);
+                      incoming().userId == request.auth.uid &&
+                      isOrgMember(incoming().orgCode);
+      
+      allow update: if isSignedIn() && isValidId(entryId) && isValidTimeEntry(incoming()) &&
+                      incoming().orgCode == existing().orgCode &&
+                      incoming().userId == existing().userId && (
+                        // Owner clocking out
+                        (isOwner(existing().userId) &&
+                         incoming().clockIn == existing().clockIn &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['clockOut', 'status'])) ||
+                        // Manager/dispatcher amending time entry within same org
+                        (isAdmin() &&
+                         isOrgMember(existing().orgCode) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['clockIn', 'clockOut', 'totalMinutes', 'lastEditedBy', 'lastEditedAt', 'status']))
+                      );
+
+      allow delete: if isAdmin() && isValidId(entryId) && isOrgMember(existing().orgCode);
     }
 
     // Messages
     match /messages/{messageId} {
       allow list: if isSignedIn() && isOrgMember(resource.data.orgCode);
-      allow get: if isSignedIn() && canAccessChannel(resource.data.channelId);
-      allow create: if isSignedIn() && isOrgMember(incoming().orgCode) && 
-                      isValidMessage(incoming()) && 
+      allow get: if isSignedIn() && isValidId(messageId) && canAccessChannel(resource.data.channelId);
+      allow create: if isSignedIn() &&
+                      isValidId(messageId) &&
+                      isOrgMember(incoming().orgCode) &&
+                      isValidMessage(incoming()) &&
                       canAccessChannel(incoming().channelId);
     }
 
     // Channels
     match /channels/{channelId} {
-      allow read: if isSignedIn() && (
-        resource.data.type == 'public' && isOrgMember(resource.data.orgCode) ||
+      allow get: if isSignedIn() && isValidId(channelId) && (
+        (resource.data.type == 'public' && isOrgMember(resource.data.orgCode)) ||
         (isSignedIn() && request.auth.uid in resource.data.memberIds)
       );
-      allow create: if isAdmin() && isOrgMember(incoming().orgCode) && isValidChannel(incoming());
-      allow update: if isSignedIn() && (
-        isAdmin() && isOrgMember(existing().orgCode) ||
-        (isOrgMember(existing().orgCode) && existing().type == 'public' && incoming().diff(existing()).affectedKeys().hasOnly(['memberIds']))
+      allow list: if isSignedIn() && (
+        (resource.data.type == 'public' && isOrgMember(resource.data.orgCode)) ||
+        (isSignedIn() && request.auth.uid in resource.data.memberIds)
       );
-      allow delete: if isAdmin() && isOrgMember(existing().orgCode);
+      allow create: if isAdmin() &&
+                      isValidId(channelId) &&
+                      isOrgMember(incoming().orgCode) &&
+                      isValidChannel(incoming()) &&
+                      incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(channelId) &&
+                      incoming().orgCode == existing().orgCode && (
+                        (isAdmin() && isOrgMember(existing().orgCode) && isValidChannel(incoming())) ||
+                        (isOrgMember(existing().orgCode) && existing().type == 'public' && incoming().diff(existing()).affectedKeys().hasOnly(['memberIds']))
+                      );
+      allow delete: if isAdmin() && isValidId(channelId) && isOrgMember(existing().orgCode);
     }
 
     // Assets
@@ -264,46 +348,64 @@ service cloud.firestore {
 
     // WorkLogs
     match /workLogs/{logId} {
-      allow read: if isSignedIn() && isOrgMember(resource.data.orgCode);
+      allow get: if isSignedIn() && isValidId(logId) && isOrgMember(resource.data.orgCode);
+      allow list: if isSignedIn() && isOrgMember(resource.data.orgCode);
       allow create: if isSignedIn() && isValidId(logId) && isValidWorkLog(incoming()) && isOrgMember(incoming().orgCode);
     }
 
     // Floorplans
     match /floorplans/{floorplanId} {
-      allow read: if isSignedIn() && isOrgMember(resource.data.orgCode);
-      allow create: if isAdmin() && isOrgMember(incoming().orgCode);
-      allow update, delete: if isAdmin() && isOrgMember(existing().orgCode);
+      allow get: if isSignedIn() && isValidId(floorplanId) && isOrgMember(resource.data.orgCode);
+      allow list: if isSignedIn() && isOrgMember(resource.data.orgCode);
+      allow create: if isAdmin() && isValidId(floorplanId) && isValidFloorplan(incoming()) && isOrgMember(incoming().orgCode);
+      allow update: if isAdmin() && isValidId(floorplanId) && isValidFloorplan(incoming()) &&
+                      isOrgMember(existing().orgCode) &&
+                      incoming().orgCode == existing().orgCode;
+      allow delete: if isAdmin() && isValidId(floorplanId) && isOrgMember(existing().orgCode);
     }
 
     // Invites
     match /invites/{inviteId} {
-      allow read: if isSignedIn() && (
-        isOrgMember(resource.data.orgCode) || 
-        resource.data.email == request.auth.token.email
+      allow get: if isSignedIn() && isValidId(inviteId) && (
+        isOrgMember(resource.data.orgCode) ||
+        (isEmailVerified() && resource.data.email == request.auth.token.email)
       );
-      allow create: if isAdmin() && isOrgMember(incoming().orgCode);
-      allow update, delete: if isAdmin() && isOrgMember(existing().orgCode);
+      allow list: if isSignedIn() && (
+        isOrgMember(resource.data.orgCode) ||
+        (isEmailVerified() && resource.data.email == request.auth.token.email)
+      );
+      allow create: if isAdmin() && isValidId(inviteId) && isValidInvite(incoming()) && isOrgMember(incoming().orgCode);
+      allow update: if isAdmin() && isValidId(inviteId) && isValidInvite(incoming()) &&
+                      isOrgMember(existing().orgCode) &&
+                      incoming().orgCode == existing().orgCode;
+      allow delete: if isAdmin() && isValidId(inviteId) && isOrgMember(existing().orgCode);
     }
 
     // Sites
     match /sites/{siteId} {
-      allow read: if isSignedIn() && isOrgMember(resource.data.orgCode);
-      allow create: if isAdmin() && isOrgMember(incoming().orgCode) && isValidSite(incoming());
-      allow update: if isAdmin() && isOrgMember(existing().orgCode) && 
-                      isValidSite(incoming()) && 
+      allow get: if isSignedIn() && isValidId(siteId) && isOrgMember(resource.data.orgCode);
+      allow list: if isSignedIn() && isOrgMember(resource.data.orgCode);
+      allow create: if isAdmin() && isValidId(siteId) && isOrgMember(incoming().orgCode) && isValidSite(incoming());
+      allow update: if isAdmin() && isValidId(siteId) && isOrgMember(existing().orgCode) &&
+                      isValidSite(incoming()) &&
                       incoming().orgCode == existing().orgCode;
-      allow delete: if isAdmin() && isOrgMember(existing().orgCode);
+      allow delete: if isAdmin() && isValidId(siteId) && isOrgMember(existing().orgCode);
     }
 
     // Tasks
     match /tasks/{taskId} {
-      allow read: if isSignedIn() && isOrgMember(resource.data.orgCode);
-      allow create: if isAdmin() && isOrgMember(incoming().orgCode) && isValidTask(incoming());
-      allow update: if isSignedIn() && isOrgMember(existing().orgCode) && (
-        (isAdmin() && isValidTask(incoming())) ||
-        (isOwner(existing().assignedTo) && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
-      );
-      allow delete: if isAdmin() && isOrgMember(existing().orgCode);
+      allow get: if isSignedIn() && isValidId(taskId) && isOrgMember(resource.data.orgCode);
+      allow list: if isSignedIn() && isOrgMember(resource.data.orgCode);
+      allow create: if isAdmin() && isValidId(taskId) && isOrgMember(incoming().orgCode) && isValidTask(incoming()) &&
+                      incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(taskId) && isOrgMember(existing().orgCode) &&
+                      incoming().orgCode == existing().orgCode && (
+                        (isAdmin() && isValidTask(incoming())) ||
+                        (isOwner(existing().assignedTo) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+                         incoming().status in ['pending', 'completed'])
+                      );
+      allow delete: if isAdmin() && isValidId(taskId) && isOrgMember(existing().orgCode);
     }
   }
 }

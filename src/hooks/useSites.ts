@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db, collection, query, orderBy, onSnapshot, where, Timestamp } from '../lib/firebase';
+import { db, collection, query, orderBy, onSnapshot, where, Timestamp, limit } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 
 export interface Site {
@@ -29,7 +29,8 @@ export function useSites(orgCode?: string) {
     const q = query(
       collection(db, 'sites'),
       where('orgCode', '==', orgCode),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(100)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {

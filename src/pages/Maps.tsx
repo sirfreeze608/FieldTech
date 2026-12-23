@@ -4,11 +4,12 @@ import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { useStore } from '../store/useStore';
 import { useTickets } from '../hooks/useTickets';
-import { Navigation, MapPin, Search, Layers, Upload, X, Map as MapIcon, Plus, Building2, Thermometer, Droplets, Wind } from 'lucide-react';
-import { db, collection, addDoc, Timestamp, query, onSnapshot, orderBy, where, doc, updateDoc } from '../lib/firebase';
+import { Navigation, MapPin, Search, Layers, Upload, X, Map as MapIcon, Plus, Building2, Thermometer, Droplets, Wind, AlertCircle } from 'lucide-react';
+import { db, collection, addDoc, Timestamp, query, onSnapshot, orderBy, where, doc, updateDoc, limit } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 import { useSites, Site } from '../hooks/useSites';
 import { useOrgUsers } from '../hooks/useOrgUsers';
+import { useAssets } from '../hooks/useAssets';
 
 // Fix Leaflet marker icons...
 // ... (omitting marker fix for brevity in edit_file, but keeping it in the actual file)
@@ -38,6 +39,8 @@ export function Maps() {
   const { sites, loading: loadingSites } = useSites(user?.orgCode);
   const { users: orgUsers } = useOrgUsers(user?.orgCode);
   const { tickets } = useTickets(undefined, user?.orgCode);
+  const { assets } = useAssets(user?.orgCode);
+  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [center, setCenter] = useState<[number, number]>([37.7749, -122.4194]); 
   const [search, setSearch] = useState('');
   const [isUploading, setIsUploading] = useState(false);
@@ -67,13 +70,19 @@ export function Maps() {
     fp.name.toLowerCase().includes(floorplanSearch.toLowerCase())
   );
 
+  const showNotice = (text: string, tone: 'success' | 'error' = 'success') => {
+    setNotice({ text, tone });
+    setTimeout(() => setNotice(null), 3500);
+  };
+
   useEffect(() => {
     if (user?.orgCode === undefined) return;
     try {
       const q = query(
         collection(db, 'floorplans'), 
         where('orgCode', '==', user.orgCode),
-        orderBy('createdAt', 'desc')
+        orderBy('createdAt', 'desc'),
+        limit(50)
       );
       const unsubscribe = onSnapshot(q, (snapshot) => {
         setFloorplans(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Floorplan)));
@@ -97,42 +106,52 @@ export function Maps() {
   const handleUpdateAtmosphere = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSite || !user) return;
+    const tempNum = Number(atmTemp);
+    const humNum = Number(atmHumidity);
+    if (Number.isNaN(tempNum) || tempNum < -100 || tempNum > 160 || Number.isNaN(humNum) || humNum < 0 || humNum > 100) {
+      showNotice('Enter valid temperature and humidity (0–100%).', 'error');
+      return;
+    }
     try {
       await updateDoc(doc(db, 'sites', selectedSite.id), {
         atmosphericData: {
-          temp: Number(atmTemp),
-          humidity: Number(atmHumidity),
-          wind: atmWind,
+          temp: tempNum,
+          humidity: humNum,
+          wind: atmWind.trim().slice(0, 60),
           updatedAt: new Date().toISOString(),
           updatedBy: user.uid
         }
       });
-      alert('Atmospheric data updated!');
+      showNotice('Atmospheric data updated.');
       setIsUpdatingAtmosphere(false);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `sites/${selectedSite.id}`);
+      showNotice('Could not update atmospheric data.', 'error');
     }
   };
 
   const handleCreateSite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSiteName.trim() || !newSiteAddress.trim() || !user) return;
+    const cleanName = newSiteName.trim().slice(0, 100);
+    const cleanAddress = newSiteAddress.trim().slice(0, 300);
+    if (!cleanName || !cleanAddress || !user) return;
     setCreatingSite(true);
     try {
       await addDoc(collection(db, 'sites'), {
-        name: newSiteName,
-        address: newSiteAddress,
+        name: cleanName,
+        address: cleanAddress,
         orgCode: user.orgCode,
         status: 'active',
         location: { lat: center[0], lng: center[1] },
         createdAt: Timestamp.now(),
       });
-      alert('Site created successfully!');
+      showNotice('Site created successfully.');
       setIsCreatingSite(false);
       setNewSiteName('');
       setNewSiteAddress('');
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'sites');
+      showNotice('Could not create site.', 'error');
     } finally {
       setCreatingSite(false);
     }
@@ -140,8 +159,9 @@ export function Maps() {
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!planSiteId || !planName || !user) {
-      alert('Please fill in all fields');
+    const cleanName = planName.trim().slice(0, 120);
+    if (!planSiteId || !cleanName || !user) {
+      showNotice('Please fill in all fields.', 'error');
       return;
     }
     setUploading(true);
@@ -150,17 +170,18 @@ export function Maps() {
       await addDoc(collection(db, 'floorplans'), {
         siteId: planSiteId,
         orgCode: user.orgCode,
-        name: planName,
+        name: cleanName,
         url: mockUrl,
         createdAt: Timestamp.now(),
         bounds: [[center[0] - 0.005, center[1] - 0.005], [center[0] + 0.005, center[1] + 0.005]],
       });
-      alert('Floorplan uploaded successfully!');
+      showNotice('Floorplan added successfully.');
       setIsUploading(false);
       setPlanName('');
       setPlanSiteId('');
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'floorplans');
+      showNotice('Could not add floorplan.', 'error');
     } finally {
       setUploading(false);
     }
@@ -168,6 +189,19 @@ export function Maps() {
 
   return (
     <div className="flex h-[calc(100vh-160px)] flex-col bg-white rounded-3xl shadow-sm border border-neutral-100 overflow-hidden relative">
+      {notice && (
+        <div className={`absolute top-36 left-4 right-4 z-[1100] flex items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg ${
+          notice.tone === 'error'
+            ? 'bg-red-600 text-white'
+            : 'bg-neutral-900 text-white'
+        }`}>
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {notice.text}
+          </span>
+          <button onClick={() => setNotice(null)}><X className="h-3.5 w-3.5" /></button>
+        </div>
+      )}
       <div className="absolute top-4 left-4 right-4 z-[1000] space-y-2">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
@@ -388,18 +422,22 @@ export function Maps() {
         <div className="pointer-events-auto rounded-2xl bg-white/90 backdrop-blur-md p-4 shadow-2xl border border-neutral-100">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold uppercase tracking-widest text-neutral-400">
-              {selectedFloorplan ? `Exploring ${selectedFloorplan.name}` : 'Nearby Assets'}
+              {selectedFloorplan ? `Exploring ${selectedFloorplan.name}` : 'Registered Assets'}
             </h3>
-            <span className="text-[10px] font-bold text-blue-600">View All</span>
+            <span className="text-[10px] font-bold text-neutral-500">{assets.length} total</span>
           </div>
           <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide">
-            {[1, 2, 3].map(i => (
-              <div key={i} className="flex-shrink-0 w-32 rounded-xl bg-neutral-50 p-3 border border-neutral-100">
-                <MapPin className="h-4 w-4 text-neutral-400 mb-2" />
-                <p className="text-[10px] font-bold text-neutral-900">Rack 0{i}-B</p>
-                <p className="text-[9px] text-neutral-500">Floor 2, Row A</p>
-              </div>
-            ))}
+            {assets.length === 0 ? (
+              <p className="text-xs text-neutral-500 py-1">No equipment registered for your organization yet.</p>
+            ) : (
+              assets.slice(0, 8).map(asset => (
+                <div key={asset.id} className="flex-shrink-0 w-36 rounded-xl bg-neutral-50 p-3 border border-neutral-100">
+                  <MapPin className="h-4 w-4 text-neutral-400 mb-2" />
+                  <p className="text-[11px] font-bold text-neutral-900 truncate">{asset.name}</p>
+                  <p className="text-[9px] text-neutral-500 truncate">{asset.locationId || asset.type}</p>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
@@ -513,16 +551,26 @@ export function Maps() {
               </h2>
               <div className="flex items-center gap-2">
                 <button 
+                  type="button"
                   onClick={async () => {
                     if (!selectedSite?.location) return;
                     try {
-                      const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${selectedSite.location.lat}&longitude=${selectedSite.location.lng}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&temperature_unit=fahrenheit&wind_speed_unit=mph`);
+                      const lat = Number(selectedSite.location.lat);
+                      const lng = Number(selectedSite.location.lng);
+                      if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+                      const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&temperature_unit=fahrenheit&wind_speed_unit=mph`);
+                      if (!res.ok) {
+                        showNotice('Weather service is temporarily unavailable.', 'error');
+                        return;
+                      }
                       const data = await res.json();
-                      setAtmTemp(String(Math.round(data.current.temperature_2m)));
-                      setAtmHumidity(String(data.current.relative_humidity_2m));
-                      setAtmWind(`${Math.round(data.current.wind_speed_10m)}mph`);
-                    } catch (err) {
-                      console.error(err);
+                      if (data?.current) {
+                        setAtmTemp(String(Math.round(data.current.temperature_2m)));
+                        setAtmHumidity(String(data.current.relative_humidity_2m));
+                        setAtmWind(`${Math.round(data.current.wind_speed_10m)}mph`);
+                      }
+                    } catch {
+                      showNotice('Unable to auto-detect weather right now.', 'error');
                     }
                   }}
                   className="px-3 py-1.5 rounded-lg bg-orange-100 text-orange-600 text-[10px] font-bold uppercase tracking-widest hover:bg-orange-200 transition-colors"

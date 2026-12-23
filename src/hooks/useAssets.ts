@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db, collection, query, where, orderBy, onSnapshot, Timestamp } from '../lib/firebase';
+import { db, collection, query, where, orderBy, onSnapshot, Timestamp, limit } from '../lib/firebase';
 import { TradeId } from '../lib/trades';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 
@@ -43,10 +43,12 @@ export function useAssets(orgCode?: string) {
       return;
     }
 
+    let fallbackUnsubscribe: (() => void) | null = null;
     const q = query(
       collection(db, 'assets'),
       where('orgCode', '==', orgCode),
-      orderBy('name', 'asc')
+      orderBy('name', 'asc'),
+      limit(250)
     );
 
     const unsubscribe = onSnapshot(
@@ -56,10 +58,9 @@ export function useAssets(orgCode?: string) {
         setLoading(false);
       },
       (error) => {
-        // Fallback if composite index on (orgCode, name) is not built yet
         console.warn('Assets query fallback:', error);
-        const fallbackQ = query(collection(db, 'assets'), where('orgCode', '==', orgCode));
-        onSnapshot(
+        const fallbackQ = query(collection(db, 'assets'), where('orgCode', '==', orgCode), limit(250));
+        fallbackUnsubscribe = onSnapshot(
           fallbackQ,
           (snap) => {
             const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Asset));
@@ -75,7 +76,10 @@ export function useAssets(orgCode?: string) {
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (fallbackUnsubscribe) fallbackUnsubscribe();
+    };
   }, [orgCode]);
 
   return { assets, loading };

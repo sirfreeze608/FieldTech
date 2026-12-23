@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db, collection, query, orderBy, onSnapshot, where, Timestamp } from '../lib/firebase';
+import { db, collection, query, orderBy, onSnapshot, where, Timestamp, limit } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 
 export interface TimeEntry {
@@ -22,7 +22,8 @@ export function useAllTimeEntries(orgCode?: string) {
     const q = query(
       collection(db, 'timeEntries'),
       where('orgCode', '==', orgCode),
-      orderBy('clockIn', 'desc')
+      orderBy('clockIn', 'desc'),
+      limit(250)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {

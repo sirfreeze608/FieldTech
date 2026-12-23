@@ -7,23 +7,23 @@ import { TechBadge } from '../components/TechBadge';
 import { TRADE_LIST, TradeId, getTrade } from '../lib/trades';
 
 export function Profile({ onNavigate }: { onNavigate: (page: any) => void }) {
-  const { user, setUser } = useStore();
+  const { user, setUser, dispatcherMode, setDispatcherMode } = useStore();
   const [showBadge, setShowBadge] = React.useState(false);
+  const [statusError, setStatusError] = React.useState<string | null>(null);
 
   const userTrade = getTrade(user?.trade);
   const displaySkills = user?.skills && user.skills.length > 0 ? user.skills : userTrade.certifications.slice(0, 3);
-
-  const handleToggleRole = async () => {
-    if (!user) return;
-    const newRole = user.role === 'technician' ? 'manager' : 'technician';
-    await updateDoc(doc(db, 'users', user.uid), { role: newRole });
-    setUser({ ...user, role: newRole });
-  };
+  const canPreviewRoles = user?.role === 'manager' || user?.role === 'dispatcher';
 
   const handleTradeChange = async (newTrade: TradeId) => {
     if (!user) return;
-    await updateDoc(doc(db, 'users', user.uid), { trade: newTrade });
-    setUser({ ...user, trade: newTrade });
+    setStatusError(null);
+    try {
+      await updateDoc(doc(db, 'users', user.uid), { trade: newTrade });
+      setUser({ ...user, trade: newTrade });
+    } catch {
+      setStatusError('Could not update primary trade. Please try again.');
+    }
   };
 
   return (
@@ -145,7 +145,7 @@ export function Profile({ onNavigate }: { onNavigate: (page: any) => void }) {
             </div>
             <div className="flex items-center gap-3 text-sm">
               <Phone className="h-4 w-4 text-neutral-400" />
-              <span className="text-neutral-600 dark:text-neutral-300">{user?.phone || '+1 (555) 012-3456'}</span>
+              <span className="text-neutral-600 dark:text-neutral-300">{user?.phone || 'Not provided'}</span>
             </div>
             <div className="flex items-center gap-3 text-sm">
               <MapPin className="h-4 w-4 text-neutral-400" />
@@ -166,14 +166,22 @@ export function Profile({ onNavigate }: { onNavigate: (page: any) => void }) {
           </p>
         </div>
 
+        {statusError && (
+          <div className="rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs font-semibold text-red-700 dark:text-red-300">
+            {statusError}
+          </div>
+        )}
+
         <div className="rounded-3xl bg-white dark:bg-neutral-900 p-2 shadow-sm border border-neutral-100 dark:border-neutral-800">
-          <button 
-            onClick={handleToggleRole}
-            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
-          >
-            <Shield className="h-5 w-5 text-neutral-400" />
-            Switch to {user?.role === 'technician' ? 'Manager' : 'Technician'} View
-          </button>
+          {canPreviewRoles && (
+            <button 
+              onClick={() => setDispatcherMode(!dispatcherMode)}
+              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
+            >
+              <Shield className="h-5 w-5 text-neutral-400" />
+              {dispatcherMode ? 'Switch to Field View' : 'Switch to Dispatch View'}
+            </button>
+          )}
           <button 
             onClick={() => onNavigate('settings')}
             className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"

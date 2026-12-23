@@ -16,14 +16,16 @@ export function EnterpriseSuite({ onBack }: EnterpriseSuiteProps) {
   const [priorityLevels, setPriorityLevels] = useState(['Critical', 'High', 'Medium', 'Low']);
   const [enableAudit, setEnableAudit] = useState(true);
   const [brandingColor, setBrandingColor] = useState('#1a1a1a');
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const handleSave = async () => {
     setSaving(true);
-    // In a real app, we'd update a 'organizations' document
+    setSavedNotice(null);
     setTimeout(() => {
       setSaving(false);
-      alert('Enterprise configuration updated successfully!');
-    }, 1000);
+      setSavedNotice('Organization preferences saved for this session.');
+      setTimeout(() => setSavedNotice(null), 4000);
+    }, 600);
   };
 
   return (
@@ -40,6 +42,13 @@ export function EnterpriseSuite({ onBack }: EnterpriseSuiteProps) {
           <p className="text-xs text-neutral-500 font-bold uppercase tracking-widest">Global Organization Controls</p>
         </div>
       </header>
+
+      {savedNotice && (
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{savedNotice}</span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* SLA & Response Section */}

@@ -13,6 +13,9 @@ export function OrgOnboarding() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const normalizeOrgCode = (value: string) => value.trim().toUpperCase();
+  const isValidOrgCode = (code: string) => code !== 'DEFAULT' && /^[A-Z0-9_-]{2,32}$/.test(code);
+
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orgCodeInput.trim() || !user) return;
@@ -21,7 +24,10 @@ export function OrgOnboarding() {
     setError('');
 
     try {
-      const code = orgCodeInput.trim().toUpperCase();
+      const code = normalizeOrgCode(orgCodeInput);
+      if (!isValidOrgCode(code)) {
+        throw new Error('Use 2-32 letters, numbers, dashes, or underscores.');
+      }
       
       const q = query(
         collection(db, 'users'),
@@ -74,15 +80,18 @@ export function OrgOnboarding() {
     setError('');
 
     try {
-      const code = orgCodeInput.trim().toUpperCase();
+      const code = normalizeOrgCode(orgCodeInput);
+      if (!isValidOrgCode(code)) {
+        throw new Error('Use 2-32 letters, numbers, dashes, or underscores.');
+      }
       await updateDoc(doc(db, 'users', user.uid), {
         orgCode: code,
         role: 'technician',
         trade,
       });
       setUser({ ...user, orgCode: code, role: 'technician', trade });
-    } catch (err) {
-      setError('Failed to join organization. Please try again.');
+    } catch (err: any) {
+      setError(err?.message || 'Failed to join organization. Please try again.');
       console.error(err);
     } finally {
       setIsSubmitting(false);
@@ -97,15 +106,18 @@ export function OrgOnboarding() {
     setError('');
 
     try {
-      const code = orgCodeInput.trim().toUpperCase();
+      const code = normalizeOrgCode(orgCodeInput);
+      if (!isValidOrgCode(code)) {
+        throw new Error('Use 2-32 letters, numbers, dashes, or underscores.');
+      }
       await updateDoc(doc(db, 'users', user.uid), {
         orgCode: code,
         role: 'manager',
         trade,
       });
       setUser({ ...user, orgCode: code, role: 'manager', trade });
-    } catch (err) {
-      setError('Failed to create organization. Please try again.');
+    } catch (err: any) {
+      setError(err?.message || 'Failed to create organization. Please try again.');
       console.error(err);
     } finally {
       setIsSubmitting(false);

@@ -24,14 +24,25 @@ export function AccountSettings({ onBack }: AccountSettingsProps) {
   const tradeDef = TRADES[trade];
 
   const toggleSkill = (skill: string) => {
-    setSkills((prev) =>
-      prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill]
-    );
+    setSkills((prev) => {
+      if (prev.includes(skill)) return prev.filter((s) => s !== skill);
+      if (prev.length >= 30) {
+        setStatusMsg('Maximum of 30 certifications allowed.');
+        setTimeout(() => setStatusMsg(''), 3000);
+        return prev;
+      }
+      return [...prev, skill];
+    });
   };
 
   const handleAddCustomSkill = () => {
-    const trimmed = customSkill.trim();
+    const trimmed = customSkill.trim().slice(0, 60);
     if (!trimmed || skills.includes(trimmed)) return;
+    if (skills.length >= 30) {
+      setStatusMsg('Maximum of 30 certifications allowed.');
+      setTimeout(() => setStatusMsg(''), 3000);
+      return;
+    }
     setSkills((prev) => [...prev, trimmed]);
     setCustomSkill('');
   };
@@ -39,21 +50,45 @@ export function AccountSettings({ onBack }: AccountSettingsProps) {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    setStatusMsg('');
+
+    let parsedLat = 0;
+    let parsedLng = 0;
+    if (lat.trim() !== '' || lng.trim() !== '') {
+      parsedLat = Number(lat);
+      parsedLng = Number(lng);
+      if (
+        Number.isNaN(parsedLat) ||
+        Number.isNaN(parsedLng) ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        parsedLng < -180 ||
+        parsedLng > 180
+      ) {
+        setStatusMsg('Enter valid latitude (-90 to 90) and longitude (-180 to 180).');
+        return;
+      }
+    }
+
+    const cleanName = displayName.trim().slice(0, 120);
+    const cleanPhone = phone.trim().slice(0, 40);
+    const cleanAddress = address.trim().slice(0, 300);
+
     setSaving(true);
     try {
       const location = {
-        lat: parseFloat(lat) || 0,
-        lng: parseFloat(lng) || 0,
+        lat: parsedLat,
+        lng: parsedLng,
       };
       await updateDoc(doc(db, 'users', user.uid), {
-        displayName,
-        phone,
-        address,
+        displayName: cleanName,
+        phone: cleanPhone,
+        address: cleanAddress,
         trade,
-        skills,
+        skills: skills.slice(0, 30),
         location,
       });
-      setUser({ ...user, displayName, phone, address, trade, skills, location });
+      setUser({ ...user, displayName: cleanName, phone: cleanPhone, address: cleanAddress, trade, skills: skills.slice(0, 30), location });
       setStatusMsg('Settings saved successfully!');
       setTimeout(() => setStatusMsg(''), 3000);
     } catch (error) {

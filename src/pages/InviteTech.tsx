@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../store/useStore';
-import { db, collection, addDoc, Timestamp, query, onSnapshot, orderBy, where } from '../lib/firebase';
+import { auth, db, collection, addDoc, Timestamp, query, onSnapshot, orderBy, where, limit } from '../lib/firebase';
 import { UserPlus, Mail, Shield, Clock, CheckCircle2, ChevronLeft, Plus, Trash2, RefreshCcw, Edit2, X, HardHat } from 'lucide-react';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 import { doc, deleteDoc, updateDoc } from 'firebase/firestore';
@@ -32,7 +32,8 @@ export function InviteTech({ onBack }: { onBack?: () => void }) {
     const q = query(
       collection(db, 'invites'), 
       where('orgCode', '==', user.orgCode),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(100)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -48,33 +49,47 @@ export function InviteTech({ onBack }: { onBack?: () => void }) {
     setTimeout(() => setNotice(''), 3500);
   };
 
-  const sendEmail = async (email: string, role: string) => {
+  const sendEmail = async (recipientEmail: string, recipientRole: string) => {
     if (!user) return;
+    const idToken = await auth.currentUser?.getIdToken();
+    if (!idToken) {
+      throw new Error('Your session expired. Please sign in again.');
+    }
+
     const response = await fetch('/api/send-invite', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body: JSON.stringify({
-        email,
-        role,
+        email: recipientEmail.trim().toLowerCase(),
+        role: recipientRole,
         orgCode: user.orgCode,
         inviterName: user.displayName,
       }),
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
+      const errorData = await response.json().catch(() => ({}));
       throw new Error(errorData.error || 'Failed to send automated email');
     }
   };
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !user) return;
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !user) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)) {
+      showNotice('Please enter a valid email address.');
+      return;
+    }
+
     setSending(true);
     try {
       if (editingInvite) {
         await updateDoc(doc(db, 'invites', editingInvite.id), {
-          email,
+          email: normalizedEmail,
           role,
           trade,
         });
@@ -82,7 +97,7 @@ export function InviteTech({ onBack }: { onBack?: () => void }) {
       } else {
         try {
           await addDoc(collection(db, 'invites'), {
-            email,
+            email: normalizedEmail,
             role,
             trade,
             status: 'pending',
@@ -96,12 +111,12 @@ export function InviteTech({ onBack }: { onBack?: () => void }) {
           throw error;
         }
 
-        await sendEmail(email, role);
+        await sendEmail(normalizedEmail, role);
       }
 
       setEmail('');
       setRole('technician');
-      showNotice(`Invitation processed for ${email}.`);
+      showNotice(`Invitation processed for ${normalizedEmail}.`);
     } catch (error: any) {
       console.error('Error handling invite:', error);
       showNotice(`Invitation saved (${error.message || 'email queued'}).`);
@@ -137,10 +152,13 @@ export function InviteTech({ onBack }: { onBack?: () => void }) {
     setTrade(invite.trade || 'mason');
   };
 
-  const copyOrgCode = () => {
-    if (user?.orgCode) {
-      navigator.clipboard.writeText(user.orgCode);
+  const copyOrgCode = async () => {
+    if (!user?.orgCode) return;
+    try {
+      await navigator.clipboard.writeText(user.orgCode);
       showNotice('Organization Code copied to clipboard!');
+    } catch {
+      showNotice('Copy unavailable in this browser. Select and copy manually.');
     }
   };
 

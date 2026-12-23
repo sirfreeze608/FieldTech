@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db, collection, query, orderBy, onSnapshot, where, Timestamp } from '../lib/firebase';
+import { db, collection, query, orderBy, onSnapshot, where, Timestamp, limit } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 
 import type { TradeId } from '../lib/trades';
@@ -42,7 +42,8 @@ export function useTickets(userId?: string, orgCode?: string) {
       let q = query(
         collection(db, 'tickets'), 
         where('orgCode', '==', orgCode),
-        orderBy('createdAt', 'desc')
+        orderBy('createdAt', 'desc'),
+        limit(200)
       );
       
       if (userId !== undefined && userId !== null) {
@@ -50,7 +51,8 @@ export function useTickets(userId?: string, orgCode?: string) {
           collection(db, 'tickets'), 
           where('orgCode', '==', orgCode),
           where('assignedTo', '==', userId), 
-          orderBy('createdAt', 'desc')
+          orderBy('createdAt', 'desc'),
+          limit(200)
         );
       }
 

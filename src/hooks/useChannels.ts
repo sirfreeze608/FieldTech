@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db, collection, query, orderBy, onSnapshot, where, Timestamp } from '../lib/firebase';
+import { db, collection, query, orderBy, onSnapshot, where, Timestamp, limit } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/error-handler';
 
 export interface Channel {
@@ -19,22 +19,12 @@ export function useChannels(orgCode?: string, userId?: string) {
   useEffect(() => {
     if (!orgCode || !userId) return;
 
-    // We fetch public channels and private channels where user is a member
-    // Since Firestore doesn't support OR between disparate filters easily without complex indexes,
-    // we'll fetch all channels in the org and filter client-side for now, or use two queries.
-    // Given security rules enforce this anyway, fetching all in the org is safe and will be filtered by the rules on read if we are not careful.
-    // Actually, to avoid "Missing or insufficient permissions" on a LIST query, 
-    // we should ideally query specifically for what we are allowed to see.
-    
-    // For simplicity and to satisfy the "member restrictions" requirement:
-    // Query 1: Public channels in org
-    // Query 2: Private channels where memberIds contains userId
-    
     const publicQuery = query(
       collection(db, 'channels'),
       where('orgCode', '==', orgCode),
       where('type', '==', 'public'),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(50)
     );
 
     const privateQuery = query(
@@ -42,7 +32,8 @@ export function useChannels(orgCode?: string, userId?: string) {
       where('orgCode', '==', orgCode),
       where('type', '==', 'private'),
       where('memberIds', 'array-contains', userId),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(50)
     );
 
     let publicChannels: Channel[] = [];
